@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界地图 · 交互地理探索</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0b1220;--panel:#111c2e;--line:#26364d;--text:#eaf1fb;--muted:#9aabc2;--accent:#56b4e9}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+.app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:12px 16px;background:#0e1929;border-bottom:1px solid var(--line);z-index:500}
+.brand{font-weight:750;font-size:19px;white-space:nowrap}.brand span{color:var(--accent)}
+.controls{display:flex;gap:8px;align-items:center;flex:1;flex-wrap:wrap}
+.quick-actions{display:flex;gap:8px;align-items:center;flex:0 0 100%;min-width:0}
+.quick-actions button{font-size:14px;padding:8px 10px;flex:1 1 0;min-width:0;white-space:nowrap}
+input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;background:#17253a;color:var(--text);padding:9px 11px}
+input{min-width:170px;flex:1;max-width:380px}
+button{cursor:pointer}button:hover{border-color:var(--accent);background:#20344e}
+button.primary{background:#17618a;border-color:#287eaa}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px}
+#map{height:100%;width:100%;background:#dce7ee}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;overflow:auto}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:18px 0 8px;color:#cbd9ea}
+.hint{font-size:12px;color:var(--muted);line-height:1.55}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;background:#142238}
+.country{font-size:20px;font-weight:700;margin-bottom:4px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #26364d;font-size:13px}
+.kv span:first-child{color:var(--muted)}.kv span:last-child{text-align:right;overflow-wrap:anywhere}
+.pills{display:flex;gap:6px;flex-wrap:wrap}.pill{font-size:12px;padding:5px 8px;border-radius:20px;background:#20344e;color:#cde5f8}
+.status{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
+.detail-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.detail-actions button{font-size:13px;padding:8px 10px}
+.breadcrumb{font-size:12px;color:#8fc9ed;margin:6px 0 10px}
+
+.legend{position:absolute;bottom:18px;left:18px;background:#fff;color:#203040;padding:8px 11px;border-radius:8px;font-size:12px;box-shadow:0 2px 10px #0003;z-index:400}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#142238;color:var(--text)}
+.leaflet-control-zoom a{background:#142238!important;color:white!important;border-color:#34465e!important}
+footer{padding:7px 14px;background:#0e1929;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.tv-overlay{position:absolute;z-index:1200;left:12px;right:12px;bottom:12px;max-width:760px;margin:auto;background:#0b1424f5;border:1px solid #58708d;border-radius:12px;padding:12px;box-shadow:0 8px 30px #0008;color:#eef5ff;max-height:78%;overflow:auto;touch-action:pan-y}
+.tv-head{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;padding:5px 2px;min-height:42px}
+.tv-head.dragging{cursor:grabbing}
+.tv-head .tv-drag-tip{font-size:11px;font-weight:400;color:#9fb4cc;margin-left:7px}
+.tv-head button{cursor:pointer;touch-action: manipulation}
+.tv-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;margin-bottom:8px}
+.tv-head button{padding:5px 10px}.tv-controls{display:flex;gap:8px;align-items:center;margin-bottom:8px}.tv-controls select{flex:1;min-width:0;width:100%}
+.tv-video-wrap{background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+.tv-video-wrap video{width:100%;height:100%;max-height:48vh;background:#000}.tv-note{font-size:11px;color:#aebed0;line-height:1.45;margin-top:8px}
+@media(max-width:760px){.tv-overlay{left:7px;right:7px;bottom:7px;padding:9px;max-height:70%}.tv-video-wrap video{max-height:34vh}.tv-controls{flex-wrap:wrap}}
+/* 地图放大模式：双击地图进入，再双击或按 Esc 退出 */
+#map.map-expanded{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;z-index:3000!important}
+body.map-open{overflow:hidden}
+.map-hint{position:absolute;top:12px;right:12px;z-index:4000;background:#142238;color:#fff;
+  border:1px solid #60758e;border-radius:9px;padding:9px 12px;font-size:13px;box-shadow:0 2px 12px #0005}
+@media(max-width:760px){
+  header{align-items:flex-start;flex-direction:column}
+  .controls{width:100%}
+  main{display:grid;grid-template-columns:1fr;grid-template-rows:minmax(72vh,72vh) auto;flex:none}
+  #map{height:72vh;min-height:520px}
+  aside{border-left:0;border-top:1px solid var(--line);padding:12px;overflow:visible}
+  .brand{font-size:17px}
+  input{max-width:none}
+}
+
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="brand">🌍 <span>世界地图</span> · World Explorer</div>
+  <div class="controls">
+    <input id="search" placeholder="搜索国家或城市，例如：中国 / Paris" aria-label="搜索国家或城市">
+    <button class="primary" id="searchBtn">搜索</button>
+    <select id="language" aria-label="地图语言"><option value="zh">中文界面</option><option value="en">English UI</option></select>
+    <div class="quick-actions">
+      <button id="resetBtn">全球视图</button>
+      <button id="fullBtn">全屏</button>
+      <button id="mapFullBtn">放大</button>
+      <button id="backLevelBtn">返回</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div id="map" aria-label="可交互世界地图"></div>
+  <aside>
+    <h2 id="infoTitle">地图信息</h2>
+    <div class="hint" id="intro">单击国家查看资料；双击国家展开省／州，双击省／州继续展开城市／县级区域。单击区域可查看简介并播报。</div>
+    <div class="card" id="details">
+      <div class="country">欢迎探索世界</div>
+      <div class="hint">地图数据加载后，点击任意国家即可查看名称、首都、地区、人口、面积和货币等信息。</div>
+    </div>
+    <h3 id="continentsTitle">七大洲</h3>
+    <div class="pills" id="continents">
+      <span class="pill">亚洲</span><span class="pill">非洲</span><span class="pill">欧洲</span>
+      <span class="pill">北美洲</span><span class="pill">南美洲</span><span class="pill">大洋洲</span><span class="pill">南极洲</span>
+    </div>
+    <h3 id="oceansTitle">四大洋</h3>
+    <div class="pills" id="oceans">
+      <span class="pill">太平洋</span><span class="pill">大西洋</span><span class="pill">印度洋</span><span class="pill">北冰洋</span>
+    </div>
+    <div class="status" id="status">正在准备地图…</div>
+    <div class="hint">说明：地图轮廓、底图及国家资料需要联网加载。国家资料来自 REST Countries，地图边界来自公开 GeoJSON 数据。</div>
+  </aside>
+</main>
+<footer>世界地图交互演示 · 地图底图 © OpenStreetMap contributors · 国家边界数据：公开 GeoJSON 数据集</footer>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const mapEl = document.getElementById('map');
+  const map = L.map('map',{worldCopyJump:true,minZoom:2,doubleClickZoom:false}).setView([22,10],2);
+  let mapExpanded = false;
+  let mapHint = null;
+  function toggleMapExpanded(force){
+    mapExpanded = typeof force === 'boolean' ? force : !mapExpanded;
+    mapEl.classList.toggle('map-expanded', mapExpanded);
+    document.body.classList.toggle('map-open', mapExpanded);
+    if(mapExpanded){
+      if(!mapHint){
+        mapHint=document.createElement('div');
+        mapHint.className='map-hint';
+        mapHint.textContent='双击地图或按 Esc 退出全屏地图';
+        mapEl.appendChild(mapHint);
+      }
+    }else if(mapHint){
+      mapHint.remove(); mapHint=null;
+    }
+    setTimeout(()=>map.invalidateSize(),120);
+  }
+  map.on('dblclick',()=>toggleMapExpanded());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape' && mapExpanded)toggleMapExpanded(false);});
+  mapEl.addEventListener('dblclick',e=>e.preventDefault());
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    maxZoom:18,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+  }).addTo(map);
+
+  let countryLayer=null, countryFeatures=[], selectedLayer=null, currentLang='zh';
+  let activeAdminLayer=null, activeAdminFeatures=[], currentCountryIso3=null;
+  let adminLevel=0, selectedPlaceName='', selectedPlaceSummary='';
+  let speechUtterance=null;
+  const status = msg => $('status').textContent=msg;
+  const esc = s => String(s ?? '—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const zhNames = {
+    "China":"中国","United States of America":"美国","United States":"美国","Canada":"加拿大","Mexico":"墨西哥",
+    "Brazil":"巴西","Argentina":"阿根廷","United Kingdom":"英国","France":"法国","Germany":"德国","Italy":"意大利",
+    "Spain":"西班牙","Portugal":"葡萄牙","Russian Federation":"俄罗斯","Russia":"俄罗斯","India":"印度","Japan":"日本",
+    "South Korea":"韩国","Korea":"韩国","North Korea":"朝鲜","Australia":"澳大利亚","New Zealand":"新西兰",
+    "Sweden":"瑞典","Norway":"挪威","Finland":"芬兰","Denmark":"丹麦","Iceland":"冰岛","Switzerland":"瑞士",
+    "Netherlands":"荷兰","Belgium":"比利时","Poland":"波兰","Ukraine":"乌克兰","Turkey":"土耳其","Türkiye":"土耳其",
+    "Saudi Arabia":"沙特阿拉伯","Iran":"伊朗","Iraq":"伊拉克","Egypt":"埃及","South Africa":"南非",
+    "Nigeria":"尼日利亚","Kenya":"肯尼亚","Indonesia":"印度尼西亚","Thailand":"泰国","Vietnam":"越南",
+    "Philippines":"菲律宾","Pakistan":"巴基斯坦","Bangladesh":"孟加拉国","Mongolia":"蒙古","Chile":"智利",
+    "Peru":"秘鲁","Colombia":"哥伦比亚","Cuba":"古巴","Greenland":"格陵兰"
+  };
+  function displayName(name){return currentLang==='zh'?(zhNames[name]||name):name;}
+  function styleFeature(feature){
+    const name=feature.properties.ADMIN||feature.properties.name||'';
+    return {color:'#66798c',weight:.8,fillColor:'#80b9d8',fillOpacity:.12};
+  }
+  function highlight(e){
+    const l=e.target;l.setStyle({weight:2,color:'#f0b84b',fillColor:'#f0b84b',fillOpacity:.35});l.bringToFront();
+  }
+  function resetHighlight(e){
+    if(e.target!==selectedLayer && countryLayer) countryLayer.resetStyle(e.target);
+  }
+  function featureName(feature){
+    const p=feature.properties||{};
+    return p.shapeName||p.NAME_2||p.NAME_1||p.NAME||p.name||p.admin||p.ADMIN||p.name_en||'未命名区域';
+  }
+  function featureStyle(){
+    return {color:'#e4a83c',weight:1.1,fillColor:'#f2c66d',fillOpacity:.20};
+  }
+  let speechQueueToken=0;
+  function clearSpeech(){
+    speechQueueToken++;
+    if('speechSynthesis' in window){
+      window.speechSynthesis.cancel();
+      try{window.speechSynthesis.resume();}catch(e){}
+    }
+    speechUtterance=null;
+  }
+  function speakText(text){
+    // 必须由用户点击触发；Android Chrome 等移动浏览器会限制自动播放语音。
+    if(!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)){
+      status('当前浏览器没有语音合成功能。请用最新版 Chrome 打开此网页。');return;
+    }
+    const clean=String(text||'').replace(/\s+/g,' ').trim();
+    if(!clean){status('没有可播报的文字。');return;}
+    clearSpeech();
+    const token=speechQueueToken;
+    const synth=window.speechSynthesis;
+    const voices=synth.getVoices();
+    const wanted=currentLang==='zh'?'zh':'en';
+    let voice=voices.find(v=>v.lang.toLowerCase().startsWith(wanted));
+    if(!voice && wanted==='zh') voice=voices.find(v=>v.lang.toLowerCase().startsWith('zh-'));
+    // 分段播报，避免部分手机浏览器对长文本无声或中途截断。
+    const chunks=clean.match(/[\s\S]{1,180}/g)||[clean];
+    let index=0;
+    status(voice?'语音已就绪，开始播报…':'正在使用系统默认语音…');
+    function next(){
+      if(token!==speechQueueToken || index>=chunks.length){
+        if(index>=chunks.length && token===speechQueueToken)status('播报完成。');
+        return;
+      }
+      const u=new SpeechSynthesisUtterance(chunks[index++]);
+      speechUtterance=u;
+      u.lang=currentLang==='zh'?'zh-CN':'en-US';
+      u.rate=0.9;
+      if(voice)u.voice=voice;
+      u.onend=()=>{if(token===speechQueueToken)next();};
+      u.onerror=e=>{
+        if(token===speechQueueToken)status('语音播放失败：'+(e.error||'系统语音引擎未响应')+'。请检查手机“文字转语音”设置及媒体音量。');
+      };
+      synth.speak(u);
+    }
+    // 部分 Android WebView 在 cancel 后需要 resume 才会重新接受 utterance。
+    try{synth.resume();}catch(e){}
+    next();
+  }
+  function renderPlaceCard(name, subtitle, summary, extra=''){
+    selectedPlaceName=name;
+    selectedPlaceSummary=summary;
+    $('details').innerHTML=`
+      <div class="breadcrumb">${esc(subtitle)}</div>
+      <div class="country">${esc(name)}</div>
+      <div class="hint" style="line-height:1.75">${esc(summary)}</div>
+      ${extra}
+      <div class="detail-actions">
+        <button class="primary" id="speakBtn">▶ 播放城市导览</button>
+        <button id="stopSpeakBtn">■ 停止</button>
+      </div>`;
+    $('speakBtn').addEventListener('click',()=>speakText(selectedPlaceSummary));
+    $('stopSpeakBtn').addEventListener('click',()=>{clearSpeech();status('已停止播报。');});
+  }
+  async function fetchWikipediaSummary(place, country){
+    const queries=[place+' '+country, place];
+    for(const lang of (currentLang==='zh'?['zh','en']:['en','zh'])){
+      for(const q of queries){
+        try{
+          const url=`https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=extracts&exintro=1&explaintext=1&exchars=3000&format=json&origin=*`;
+          const r=await fetch(url);
+          if(!r.ok)continue;
+          const data=await r.json();
+          const pages=Object.values(data.query?.pages||{});
+          const page=pages.find(x=>x.extract&&x.extract.length>100);
+          if(page)return {text:page.extract,lang};
+        }catch(e){}
+      }
+    }
+    return null;
+  }
+  async function showAreaOverview(feature, level){
+    const name=featureName(feature);
+    const countryName=window.currentCountryName||'';
+    const levelName=level===2?'城市／县级行政区':'省／州级行政区';
+    renderPlaceCard(name, `${countryName} · ${levelName}`, '正在查找该地区的概略介绍…');
+    status('正在读取 '+name+' 的地区介绍…');
+    const summary=await fetchWikipediaSummary(name,countryName);
+    if(summary){
+      // 约 1～2 分钟中文讲解：控制在约 450～750 个汉字；只使用检索到的百科摘要，不补造事实。
+      const intro=summary.text.slice(0,850)+(summary.text.length>850?'。以上为资料摘要。':'');
+      renderPlaceCard(name, `${countryName} · ${levelName} · 城市语音导览`, intro,
+        `<div class="hint" style="margin-top:8px">导览时长约 1～2 分钟（视语速和文字长度而定）· 资料语言：${summary.lang==='zh'?'中文':'English'} · 来源：维基百科摘要</div>`);
+      status('城市导览已生成。点击“播放城市导览”收听。');
+    }else{
+      const p=feature.properties||{};
+      const area=feature.geometry?L.geoJSON(feature).getBounds():null;
+      const center=area?area.getCenter():null;
+      const fallback=`这是${countryName}的${levelName}：${name}。地图已定位到该行政区域。当前未能取得可靠的百科摘要，因此暂不生成虚构的城市讲解。请检查网络后重新选择该区域。`;
+      renderPlaceCard(name, `${countryName} · ${levelName}`, fallback);
+      status('暂时没有找到该地区的文字简介。');
+    }
+  }
+  async function loadAdminLevel(level, parentFeature=null){
+    if(!currentCountryIso3){status('请先选择一个国家。');return;}
+    status(level===1?'正在加载省／州级边界…':'正在加载城市／县级边界…');
+    try{
+      const api=`https://www.geoboundaries.org/api/current/gbOpen/${currentCountryIso3}/ADM${level}/`;
+      const metaResponse=await fetch(api);
+      if(!metaResponse.ok)throw new Error('行政区边界服务暂不可用');
+      const meta=await metaResponse.json();
+      const item=Array.isArray(meta)?meta[0]:meta;
+      const geoUrl=item?.gjDownloadURL||item?.gjDownloadUrl||item?.gj_download_url;
+      if(!geoUrl)throw new Error('该国家暂未提供此级别的开放边界数据');
+      const geoResponse=await fetch(geoUrl);
+      if(!geoResponse.ok)throw new Error('行政区 GeoJSON 下载失败');
+      const geo=await geoResponse.json();
+      let features=geo.features||[];
+      if(parentFeature && parentFeature.geometry){
+        // ADM2 数据只保留落在已选 ADM1 区域附近的子区域。
+        const parentBounds=L.geoJSON(parentFeature).getBounds();
+        features=features.filter(f=>{
+          try{return parentBounds.intersects(L.geoJSON(f).getBounds());}catch(e){return false;}
+        });
+      }
+      if(!features.length)throw new Error('没有找到下一级行政区边界');
+      if(activeAdminLayer)map.removeLayer(activeAdminLayer);
+      if(countryLayer)countryLayer.setStyle({fillOpacity:.025,weight:.45,color:'#9aa9b8'});
+      activeAdminFeatures=features;
+      activeAdminLayer=L.geoJSON({type:'FeatureCollection',features},{
+        style:featureStyle,
+        onEachFeature:(feature,layer)=>{
+          const name=featureName(feature);
+          layer.bindTooltip(name,{sticky:true});
+          layer.on('mouseover',e=>highlight(e));
+          layer.on('mouseout',e=>{if(e.target!==selectedLayer)activeAdminLayer.resetStyle(e.target);});
+          layer.on('click',()=>{
+            if(selectedLayer && activeAdminLayer)activeAdminLayer.resetStyle(selectedLayer);
+            selectedLayer=layer;highlight({target:layer});
+            showAreaOverview(feature,level);
+          });
+          layer.on('dblclick',e=>{
+            L.DomEvent.stop(e);
+            if(level===1)loadAdminLevel(2,feature);
+            else showAreaOverview(feature,2);
+          });
+        }
+      }).addTo(map);
+      adminLevel=level;
+      selectedLayer=null;
+      const bounds=parentFeature?L.geoJSON(parentFeature).getBounds():map.getBounds();
+      if(parentFeature)map.fitBounds(bounds,{padding:[20,20]});
+      $('details').innerHTML=`<div class="country">${level===1?'省／州级行政区':'城市／县级行政区'}已加载</div><div class="hint">共加载 ${features.length} 个行政区域。双击一个区域继续下钻；单击区域可查看简介并播报。</div>`;
+      status(`已加载 ${features.length} 个 ADM${level} 行政区域。`);
+    }catch(err){
+      status('行政区加载失败：'+err.message);
+      renderPlaceCard(window.currentCountryName||'当前国家','行政区数据',`无法取得该国家的 ADM${level} 边界数据。可能是数据源暂不可用，或该国家未提供该级别边界。原有国家地图仍可使用。`);
+    }
+  }
+  async function showCountry(feature, layer){
+    if(selectedLayer && countryLayer) countryLayer.resetStyle(selectedLayer);
+    selectedLayer=layer; highlight({target:layer});
+    const p=feature.properties||{};
+    const name=p.ADMIN||p.name||p.NAME||'Unknown';
+    window.currentCountryName=name;
+    $('details').innerHTML=`<div class="country">${esc(displayName(name))}</div><div class="hint">正在读取国家详细资料…</div>`;
+    try{
+      const response=await fetch('https://restcountries.com/v3.1/name/'+encodeURIComponent(name)+'?fullText=true');
+      if(!response.ok) throw new Error('资料接口未返回匹配结果');
+      const list=await response.json(); const c=list[0];
+      currentCountryIso3=c.cca3||null;
+      const native=Object.values(c.name?.nativeName||{})[0]?.common||'—';
+      const capital=(c.capital||[]).join(', ')||'—';
+      const currencies=Object.values(c.currencies||{}).map(x=>x.name+(x.symbol?' ('+x.symbol+')':'')).join(', ')||'—';
+      const languages=Object.values(c.languages||{}).join('、')||'—';
+      const region=[c.region,c.subregion].filter(Boolean).join(' · ')||'—';
+      const population=c.population?c.population.toLocaleString(): '—';
+      const area=c.area?c.area.toLocaleString()+' km²':'—';
+      const flag=c.flags?.svg||c.flags?.png;
+      $('details').innerHTML=`
+        <div class="country">${esc(displayName(c.name?.common||name))}</div>
+        ${flag?`<img src="${esc(flag)}" alt="国旗" style="max-width:78px;max-height:48px;object-fit:contain;margin:5px 0">`:''}
+        <div class="kv"><span>英文国名</span><span>${esc(c.name?.common||name)}</span></div>
+        <div class="kv"><span>首都</span><span>${esc(capital)}</span></div>
+        <div class="kv"><span>地区</span><span>${esc(region)}</span></div>
+        <div class="kv"><span>人口</span><span>${esc(population)}</span></div>
+        <div class="kv"><span>面积</span><span>${esc(area)}</span></div>
+        <div class="kv"><span>货币</span><span>${esc(currencies)}</span></div>
+        <div class="kv"><span>官方语言</span><span>${esc(languages)}</span></div>
+        <div class="kv"><span>原生名称</span><span>${esc(native)}</span></div>
+        <div class="detail-actions">
+          <button class="primary" id="countrySpeakBtn">▶ 播报国家概况</button>
+          <button id="loadAdm1Btn">展开省／州级地图</button>
+        </div>`;
+      $('countrySpeakBtn').addEventListener('click',()=>{
+        const countryText=`${c.name?.common||name}。首都：${capital}。所在地区：${region}。人口：${population}。国土面积：${area}。货币：${currencies}。官方语言：${languages}。`;
+        selectedPlaceName=displayName(name);
+        speakText(countryText);
+      });
+      $('loadAdm1Btn').addEventListener('click',()=>loadAdminLevel(1));
+      status('已选择：'+displayName(name)+'。可展开省／州级行政区。');
+    }catch(err){
+      $('details').innerHTML=`<div class="country">${esc(displayName(name))}</div><div class="hint">国家边界已选中，但详细资料暂时无法加载。请检查网络连接后重试。</div>`;
+      status('国家资料加载失败：'+err.message);
+    }
+  }
+  function onEachFeature(feature,layer){
+    const p=feature.properties||{},name=p.ADMIN||p.name||'';
+    layer.bindTooltip(displayName(name),{sticky:true});
+    layer.on({
+      mouseover:highlight,
+      mouseout:resetHighlight,
+      click:()=>showCountry(feature,layer),
+      dblclick:e=>{L.DomEvent.stop(e);showCountry(feature,layer).then(()=>loadAdminLevel(1));}
+    });
+  }
+
+  async function loadCountries(){
+    const urls=[
+      'https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson',
+      'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson'
+    ];
+    let data=null;
+    for(const url of urls){
+      try{const r=await fetch(url);if(r.ok){data=await r.json();break;}}catch(e){}
+    }
+    if(!data) throw new Error('无法下载国家边界数据');
+    countryFeatures=data.features||[];
+    countryLayer=L.geoJSON(data,{style:styleFeature,onEachFeature}).addTo(map);
+    status('国家边界加载完成，共 '+countryFeatures.length+' 个地理要素。');
+  }
+
+  let tvHls=null;
+  function closeTvPanel(){
+    const video=document.getElementById('tvVideo');
+    if(video){video.pause();video.removeAttribute('src');video.load();}
+    if(tvHls){tvHls.destroy();tvHls=null;}
+    const panel=document.getElementById('tvOverlay');
+    if(panel)panel.remove();
+  }
+  function playTvStream(stream,channel){
+    const video=$('tvVideo'); if(!video)return;
+    if(tvHls){tvHls.destroy();tvHls=null;}
+    video.pause();video.removeAttribute('src');video.load();
+    const url=stream.url;
+    const label=stream.title||channel.name;
+    const status=$('tvPlaybackStatus');
+    const isHls=/\.m3u8?(?:$|[?#])/i.test(url);
+    status.textContent='正在连接：'+label+'…';
+    video.onerror=()=>{
+      const e=video.error;
+      const detail=e?('媒体错误 '+e.code+(e.message?'：'+e.message:'')):'未知媒体错误';
+      status.textContent='播放失败（'+detail+'）。可能是直播源失效、跨域限制或地区限制，请换一个频道。';
+    };
+    const tryNative=()=>{
+      video.src=url; video.load();
+      video.play().then(()=>{status.textContent='正在播放：'+label;})
+        .catch(()=>{status.textContent='直播地址已载入。请点击视频中央的播放键；若仍失败，通常是直播源或浏览器兼容性限制。';});
+    };
+    if(isHls && window.Hls && Hls.isSupported()){
+      tvHls=new Hls({enableWorker:true, lowLatencyMode:false, maxBufferLength:30});
+      tvHls.on(Hls.Events.ERROR,(event,data)=>{
+        if(!data.fatal){status.textContent='直播缓冲中…';return;}
+        const reason=data.details||data.type||'HLS错误';
+        status.textContent='HLS播放失败（'+reason+'）。正在尝试浏览器原生播放…';
+        tvHls.destroy();tvHls=null;
+        tryNative();
+      });
+      tvHls.on(Hls.Events.MANIFEST_PARSED,()=>{
+        video.play().then(()=>{status.textContent='正在播放：'+label;})
+          .catch(()=>{status.textContent='频道已连接，请点击视频中央的播放键开始播放。';});
+      });
+      tvHls.loadSource(url);tvHls.attachMedia(video);
+    }else if(isHls && video.canPlayType('application/vnd.apple.mpegurl')){
+      tryNative();
+    }else{
+      tryNative();
+    }
+  }
+  async function openTvInMap(cityName,country,countryCode,regionName){
+    closeTvPanel();
+    const panel=document.createElement('section');panel.id='tvOverlay';panel.className='tv-overlay';
+    panel.innerHTML=`<div class="tv-head"><span>📺 ${esc(cityName)} · 网络电视 <span class="tv-drag-tip">按住此栏拖动</span></span><button type="button" id="tvClose">关闭</button></div><div class="tv-controls"><select id="tvChannel"><option>正在查找可用频道…</option></select></div><div class="tv-video-wrap"><video id="tvVideo" controls playsinline preload="none"></video></div><div id="tvPlaybackStatus" class="tv-note">正在检索当地频道及直播流…</div><div class="tv-note">频道目录：IPTV-org 公共数据。频道能否播放取决于直播源、地区授权、网络及浏览器支持；列表不代表所有频道均为官方授权或保证可用。</div>`;
+    mapEl.appendChild(panel);
+    panel.querySelector('#tvClose').addEventListener('click',closeTvPanel);
+    // 通过标题栏拖动整个电视浮窗；触屏和鼠标均支持。
+    const dragHandle=panel.querySelector('.tv-head');
+    let dragState=null;
+    dragHandle.addEventListener('pointerdown',e=>{
+      if(e.target.closest('button')) return;
+      const r=panel.getBoundingClientRect();
+      const host=mapEl.getBoundingClientRect();
+      dragState={x:e.clientX,y:e.clientY,left:r.left-host.left,top:r.top-host.top};
+      panel.style.left=dragState.left+'px';
+      panel.style.top=dragState.top+'px';
+      panel.style.right='auto';
+      panel.style.bottom='auto';
+      panel.style.margin='0';
+      dragHandle.classList.add('dragging');
+      try{dragHandle.setPointerCapture(e.pointerId);}catch(_){}
+      e.preventDefault();
+    });
+    dragHandle.addEventListener('pointermove',e=>{
+      if(!dragState)return;
+      const host=mapEl.getBoundingClientRect();
+      const maxLeft=Math.max(0,host.width-panel.offsetWidth);
+      const maxTop=Math.max(0,host.height-panel.offsetHeight);
+      const left=Math.min(maxLeft,Math.max(0,dragState.left+e.clientX-dragState.x));
+      const top=Math.min(maxTop,Math.max(0,dragState.top+e.clientY-dragState.y));
+      panel.style.left=left+'px';
+      panel.style.top=top+'px';
+    });
+    const endDrag=()=>{
+      dragState=null;
+      dragHandle.classList.remove('dragging');
+    };
+    dragHandle.addEventListener('pointerup',endDrag);
+    dragHandle.addEventListener('pointercancel',endDrag);
+    const sel=panel.querySelector('#tvChannel');
+    try{
+      const [channels,feeds,streams,cities,subdivisions]=await Promise.all([
+        fetch('https://iptv-org.github.io/api/channels.json').then(r=>{if(!r.ok)throw 0;return r.json()}),
+        fetch('https://iptv-org.github.io/api/feeds.json').then(r=>r.ok?r.json():[]),
+        fetch('https://iptv-org.github.io/api/streams.json').then(r=>{if(!r.ok)throw 0;return r.json()}),
+        fetch('https://iptv-org.github.io/api/cities.json').then(r=>r.ok?r.json():[]),
+        fetch('https://iptv-org.github.io/api/subdivisions.json').then(r=>r.ok?r.json():[])
+      ]);
+      const cc=(countryCode||'').toUpperCase();
+      const norm=v=>(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+      const cityRec=cities.find(c=>c.country===cc && norm(c.name)===norm(cityName));
+      const cityTag=cityRec?'ct/'+cityRec.code:null;
+      const subRec=subdivisions.find(x=>x.country===cc && (norm(x.name)===norm(regionName)||norm(x.code)===norm(regionName)));
+      const subTag=subRec?'s/'+subRec.code:null;
+      const feedById=new Map(feeds.map(f=>[f.id,f]));
+      const channelMap=new Map(channels.filter(c=>c.country===cc && !c.closed && !c.is_nsfw).map(c=>[c.id,c]));
+      // Do not discard streams just because a city/feed mapping is missing. City and subdivision tags
+      // are used only to rank local feeds; all valid country channels remain eligible as fallback.
+      let candidates=streams.filter(st=>st.channel && channelMap.has(st.channel) && st.url && /^https:\/\//i.test(st.url) && (/\.m3u8?(?:$|[?#])/i.test(st.url)||/\.mp4(?:$|[?#])/i.test(st.url)));
+      const cityTagMatch=st=>((feedById.get(st.feed)?.broadcast_area)||[]).includes(cityTag);
+      const subTagMatch=st=>((feedById.get(st.feed)?.broadcast_area)||[]).includes(subTag);
+      const localMode=candidates.some(st=>cityTag && cityTagMatch(st));
+      const regionalMode=!localMode && candidates.some(st=>subTag && subTagMatch(st));
+      // Prefer city feeds, then state/province feeds, then main/general/news channels and quality.
+      candidates.sort((a,b)=>{
+        const fa=feedById.get(a.feed),fb=feedById.get(b.feed);
+        const score=st=>{
+          const f=feedById.get(st.feed), ch=channelMap.get(st.channel), areas=f?.broadcast_area||[];
+          return (cityTag && areas.includes(cityTag)?100:0)+(subTag && areas.includes(subTag)?50:0)+(f?.is_main?10:0)+((ch?.categories||[]).includes('general')?8:0)+((ch?.categories||[]).includes('news')?6:0)+(st.quality?2:0);
+        };
+        return score(b)-score(a);
+      });
+      const seen=new Set();candidates=candidates.filter(st=>{if(seen.has(st.channel))return false;seen.add(st.channel);return true}).slice(0,30);
+      if(!candidates.length){sel.innerHTML='<option>没有找到可直接播放的频道</option>';panel.querySelector('#tvPlaybackStatus').textContent='该国家的公开目录中暂时没有符合浏览器播放条件的 HTTPS 直播流。可稍后重试；部分频道可能需要官方播放器或有地区限制。';return;}
+      sel.innerHTML='';
+      candidates.forEach((st,i)=>{const ch=channelMap.get(st.channel);const opt=document.createElement('option');opt.value=String(i);opt.textContent=ch.name+(st.quality?' · '+st.quality:'')+(st.feed&&feedById.get(st.feed)?.name?' · '+feedById.get(st.feed).name:'');sel.appendChild(opt);});
+      const play=()=>{const st=candidates[+sel.value];if(st)playTvStream(st,channelMap.get(st.channel));};
+      sel.addEventListener('change',play);
+      panel.querySelector('#tvPlaybackStatus').textContent=(localMode?'优先显示城市级频道':regionalMode?'优先显示州／省级频道':'已加载该国可用频道，优先显示主要综合及新闻频道')+'；当前列出 '+candidates.length+' 个直播源（尚不代表源站可用）。';
+      play();
+    }catch(e){
+      sel.innerHTML='<option>频道目录暂时不可用</option>';
+      panel.querySelector('#tvPlaybackStatus').textContent='频道数据加载失败，请检查网络后重新搜索。';
+    }
+  }
+
+  async function searchPlace(){
+    const q=$('search').value.trim(); if(!q)return;
+    status('正在搜索：'+q);
+    // 优先匹配国家边界
+    const match=countryFeatures.find(f=>{
+      const n=f.properties.ADMIN||f.properties.name||'';
+      return n.toLowerCase()===q.toLowerCase()||displayName(n).toLowerCase()===q.toLowerCase();
+    });
+    if(match && countryLayer){
+      let found=null;
+      countryLayer.eachLayer(l=>{if(l.feature===match)found=l;});
+      if(found){map.fitBounds(found.getBounds(),{padding:[25,25],maxZoom:5});showCountry(match,found);return;}
+    }
+    try{
+      const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q='+encodeURIComponent(q));
+      if(!r.ok)throw new Error('搜索服务不可用');
+      const results=await r.json();
+      if(!results.length){status('没有找到：'+q);return;}
+      const p=results[0],lat=+p.lat,lon=+p.lon;
+      map.setView([lat,lon],Math.max(map.getZoom(),7));
+      const cityName=p.name||q;
+      const popupNode=document.createElement('div');
+      popupNode.className='city-search-popup';
+      popupNode.innerHTML=`
+        <div style="font-weight:700;font-size:15px;margin-bottom:5px">${esc(cityName)}</div>
+        <div style="font-size:11px;color:#aebed0;line-height:1.45;margin-bottom:10px">${esc(p.display_name||'')}</div>
+        <label style="display:flex;align-items:center;gap:7px;margin:7px 0;font-size:13px">
+          <input type="checkbox" id="cityAudioChoice" checked style="min-width:auto;flex:none"> 播放城市语音导览
+        </label>
+        <label style="display:flex;align-items:center;gap:7px;margin:7px 0 11px;font-size:13px">
+          <input type="checkbox" id="cityTvChoice" style="min-width:auto;flex:none"> 查找当地电视直播频道（如有）
+        </label>
+        <div style="font-size:11px;color:#aebed0;line-height:1.45;margin-bottom:10px">电视选项将检索该城市的主要电视台及官方网络直播入口；是否提供直播由当地电视台决定。</div>
+        <button type="button" class="primary" id="confirmCityChoice" style="width:100%">确认</button>`;
+      const popup=L.popup({maxWidth:320,minWidth:245}).setLatLng([lat,lon]).setContent(popupNode).openOn(map);
+      popupNode.querySelector('#confirmCityChoice').addEventListener('click',async()=>{
+        const playAudio=popupNode.querySelector('#cityAudioChoice').checked;
+        const findTv=popupNode.querySelector('#cityTvChoice').checked;
+        const country=p.address?.country||'';
+        const countryCode=(p.address?.country_code||p.address?.['ISO3166-2-lvl4']||'').slice(0,2).toUpperCase();
+        map.closePopup();
+        if(findTv){
+          openTvInMap(cityName,country,countryCode,p.address?.state||p.address?.region||'');
+          status('正在地图内查找 '+cityName+' 的电视直播频道…');
+        }
+        if(!playAudio){
+          if(!findTv)status('已定位到：'+cityName+'。');
+          return;
+        }
+        status('正在准备 '+cityName+' 的语音导览…');
+        const info=await fetchWikipediaSummary(cityName,country);
+        if(info?.text){
+          const guide=info.text.slice(0,850);
+          renderPlaceCard(cityName, (country?country+' · ':'')+'城市搜索导览', guide,
+            `<div class="hint" style="margin-top:8px">资料语言：${info.lang==='zh'?'中文':'English'} · 来源：维基百科</div>`);
+          selectedPlaceSummary=guide;
+          speakText(guide);
+        }else{
+          renderPlaceCard(cityName,'城市搜索导览','暂时没有检索到可靠的城市概况资料。已完成地图定位，可稍后重试。');
+          status('已定位，但未找到可用于播报的城市介绍。');
+        }
+      });
+      status('搜索结果：'+(p.display_name||q));
+    }catch(e){status('搜索失败，请检查网络连接。');}
+  }
+
+  $('searchBtn').addEventListener('click',searchPlace);
+  $('search').addEventListener('keydown',e=>{if(e.key==='Enter')searchPlace();});
+  $('resetBtn').addEventListener('click',()=>{map.setView([22,10],2);map.closePopup();status('已返回全球视图。');});
+  $('mapFullBtn').addEventListener('click',()=>toggleMapExpanded());
+  $('backLevelBtn').addEventListener('click',()=>{
+    clearSpeech();
+    if(activeAdminLayer){map.removeLayer(activeAdminLayer);activeAdminLayer=null;}
+    activeAdminFeatures=[];adminLevel=0;selectedLayer=null;
+    if(countryLayer)countryLayer.setStyle({color:'#66798c',weight:.8,fillColor:'#80b9d8',fillOpacity:.12});
+    $('details').innerHTML='<div class="country">已返回国家地图</div><div class="hint">单击国家查看资料，双击国家展开省／州级行政区。</div>';
+    status('已返回国家层级。');
+  });
+  $('fullBtn').addEventListener('click',async()=>{
+    const el=document.querySelector('.app');
+    try{if(!document.fullscreenElement)await el.requestFullscreen();else await document.exitFullscreen();}
+    catch(e){status('当前浏览器不支持全屏操作。');}
+  });
+  $('language').addEventListener('change',e=>{
+    currentLang=e.target.value;
+    $('infoTitle').textContent=currentLang==='zh'?'地图信息':'Map information';
+    $('intro').textContent=currentLang==='zh'?'点击地图上的国家，查看国家资料；也可以搜索国家或城市。滚轮缩放，拖动平移.':'Click a country for facts; double-click it to open states/provinces, then double-click a region to drill into cities/counties. Select an area for an overview and narration.';
+    $('continentsTitle').textContent=currentLang==='zh'?'七大洲':'Continents';
+    $('oceansTitle').textContent=currentLang==='zh'?'四大洋':'Oceans';
+    $('resetBtn').textContent=currentLang==='zh'?'全球视图':'World view';
+    $('fullBtn').textContent=currentLang==='zh'?'全屏':'Fullscreen';
+    $('mapFullBtn').textContent=currentLang==='zh'?'放大':'Expand';
+    $('backLevelBtn').textContent=currentLang==='zh'?'返回':'Back';
+    $('search').placeholder=currentLang==='zh'?'搜索国家或城市，例如：中国 / Paris':'Search country or city, e.g. China / Paris';
+    if(countryLayer)countryLayer.eachLayer(l=>{const p=l.feature.properties||{};l.unbindTooltip();l.bindTooltip(displayName(p.ADMIN||p.name||''),{sticky:true});});
+    if(selectedLayer && countryLayer){const p=selectedLayer.feature.properties||{};const n=p.ADMIN||p.name||'';$('details').querySelector('.country').textContent=displayName(n);}
+  });
+
+  loadCountries().catch(e=>status('地图加载失败：请确认设备已联网，并刷新页面。'));
+})();
+</script>
+</body>
+</html>
